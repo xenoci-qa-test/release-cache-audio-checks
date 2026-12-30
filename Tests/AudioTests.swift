@@ -6,6 +6,10 @@ final class AudioTests: XCTestCase, AVAudioPlayerDelegate, AVAudioRecorderDelega
     private var finished: XCTestExpectation?
     private var succeeded = false
 
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
     private func temporaryFile(_ name: String) -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + name)
     }
@@ -69,6 +73,22 @@ final class AudioTests: XCTestCase, AVAudioPlayerDelegate, AVAudioRecorderDelega
         node.scheduleBuffer(try tone(seconds: 1, format: format), completionCallbackType: .dataPlayedBack) { _ in played.fulfill() }
         node.play()
         wait(for: [heard, played], timeout: 60)
+        engine.stop()
+    }
+
+    func testOfflineRendering() throws {
+        let engine = AVAudioEngine()
+        let node = AVAudioPlayerNode()
+        let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1)!
+        try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4096)
+        engine.attach(node)
+        engine.connect(node, to: engine.mainMixerNode, format: format)
+        try engine.start()
+        node.scheduleBuffer(try tone(seconds: 1, format: format), completionHandler: nil)
+        node.play()
+        let buffer = AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat, frameCapacity: 4096)!
+        XCTAssertEqual(try engine.renderOffline(4096, to: buffer), .success)
+        XCTAssertGreaterThan(level(buffer), 0.1)
         engine.stop()
     }
 
