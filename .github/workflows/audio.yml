@@ -4,10 +4,10 @@ on:
     inputs:
       copies:
         type: string
-        default: '[1]'
+        default: '[1, 2]'
       rounds:
         type: string
-        default: '10'
+        default: '20'
 permissions:
   contents: read
 jobs:
@@ -49,15 +49,22 @@ jobs:
           EOF
       - name: As delivered
         run: bash results/rounds.sh delivered | tee results/delivered.log
-      - name: With a virtual audio device
+      - name: Verdict
         run: |
-          brew install --cask blackhole-2ch
-          sudo launchctl kickstart -k system/com.apple.audio.coreaudiod || sudo killall coreaudiod
-          until system_profiler SPAudioDataType | grep -q BlackHole; do sleep 1; done
-          system_profiler SPAudioDataType
-          xcrun simctl shutdown "$UDID"
-          xcrun simctl bootstatus "$UDID" -b > /dev/null
-          bash results/rounds.sh virtual | tee results/virtual.log
+          echo "vcpu=$(sysctl -n hw.ncpu) memory=$(sysctl -n hw.memsize) rounds=$ROUNDS" | tee results/verdict.log
+          missed=0
+          while read -r line; do
+            count=$(grep -cF "$line" results/delivered.log || true)
+            echo "$count of $ROUNDS: $line" | tee -a results/verdict.log
+            [ "$count" -eq "$ROUNDS" ] || missed=1
+          done <<'EOF'
+          HOST playback pass
+          HOST afplay pass
+          AudioTests testPlayback]' passed
+          AudioTests testEngineOutput]' passed
+          AudioTests testMicrophoneRecording]' passed
+          EOF
+          exit "$missed"
       - if: always()
         uses: actions/upload-artifact@v7
         with:
